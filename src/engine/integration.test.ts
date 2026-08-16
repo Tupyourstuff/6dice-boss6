@@ -17,8 +17,8 @@ const allWagers = (session: Session) => session.players.flatMap((player) => play
 describe('substantial three-player dealer simulation', () => {
   it('tracks every wager, point, destination, odds, roll and ribbon semantic through a full hand', () => {
     let session = createSession(players)
-    const passA = bet('p1','pass',10)
-    const dontB = bet('p2','dontPass',10)
+    const passA = bet('p1','pass',10,{ repeat: false })
+    const dontB = bet('p2','dontPass',10,{ repeat: false })
     session = add(add(session, passA), dontB)
 
     // 1 · Come-out establishes 8. Preview remains atomic.
@@ -90,8 +90,8 @@ describe('substantial three-player dealer simulation', () => {
     expect(allWagers(session).some((wager) => wager.id === comeC.id)).toBe(true)
 
     // New line bets and a new point.
-    const passA2 = bet('p1','pass',10)
-    const dontB2 = bet('p2','dontPass',10)
+    const passA2 = bet('p1','pass',10,{ repeat: false })
+    const dontB2 = bet('p2','dontPass',10,{ repeat: false })
     session = add(add(session, passA2), dontB2)
     turn = roll(session, 9)
     session = turn.session
@@ -118,7 +118,7 @@ describe('substantial three-player dealer simulation', () => {
     expect(turn.preview.items.find((item) => item.wagerId === comeC2.id)?.outcome).toBe('lose')
     session = turn.session
     expect(session.point).toBeNull()
-    expect(session.phase).toBe('handSummary')
+    expect(session.phase).toBe('handAccounting')
     expect(session.shooter.rollCount).toBe(8)
     expect(session.rollHistory).toHaveLength(8)
     expect(session.rollHistory.at(-1)).toMatchObject({ total: 7, semantic: 'sevenOut' })

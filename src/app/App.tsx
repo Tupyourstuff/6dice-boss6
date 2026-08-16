@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { BottomNav, type AppScreen } from '../components/BottomNav'
-import { addWager, createSession, endSession, takeDownWager, updateWager } from '../engine/state'
+import { addBuyIn, addWager, createSession, endSession, takeDownWager, updateWager } from '../engine/state'
 import type { HouseRules, Player, Session, Wager } from '../models/types'
 import { defaultPersistedState, loadState, saveState, type PersistedState } from '../persistence/storage'
 import { HomeScreen } from '../screens/HomeScreen'
@@ -47,7 +47,8 @@ export function App() {
   }
 
   const handleAdd = (wager: Wager) => transact((session) => addWager(session, wager, state.houseRules))
-  const handleUpdate = (id: string, update: Partial<Pick<Wager, 'amount' | 'oddsAmount' | 'working'>>) => transact((session) => updateWager(session, id, update, state.houseRules))
+  const handleUpdate = (id: string, update: Partial<Pick<Wager, 'amount' | 'oddsAmount' | 'working' | 'repeat' | 'oddsWorking'>>) => transact((session) => updateWager(session, id, update, state.houseRules))
+  const handleBuyIn = (playerId: string, amount: number) => transact((session) => addBuyIn(session, playerId, amount))
   const handleTakeDown = (id: string) => {
     if (!state.session) return
     try {
@@ -62,7 +63,7 @@ export function App() {
     <div className="app-frame">
       {liveConsole ? <TableScreen session={state.session!} rules={state.houseRules} onSession={setSession} onNavigate={(next) => { setScreen(next); setTableVisible(false) }} onEnd={closeTable} onAddWager={handleAdd} onUpdateWager={handleUpdate} onTakeDown={handleTakeDown} /> : <>
         {screen === 'table' && <HomeScreen rules={state.houseRules} session={state.session?.active ? state.session : null} onOpen={openTable} onResume={() => setTableVisible(true)} />}
-        {screen === 'roster' && <RosterScreen roster={state.roster} hasActiveSession={Boolean(state.session?.active)} onChange={setRoster} />}
+        {screen === 'roster' && <RosterScreen roster={state.roster} hasActiveSession={Boolean(state.session?.active)} session={state.session?.active ? state.session : null} onChange={setRoster} onAddBuyIn={handleBuyIn} />}
         {screen === 'pit' && <PitScreen rules={state.houseRules} onChange={setRules} />}
         {screen === 'quickPay' && <QuickPayScreen rules={state.houseRules} />}
         <BottomNav active={screen} onChange={setScreen} />

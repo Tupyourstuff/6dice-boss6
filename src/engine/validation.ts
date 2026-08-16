@@ -1,4 +1,5 @@
 import { BOX_NUMBERS, HARD_NUMBERS, HORN_NUMBERS, type HouseRules, type Wager } from '../models/types'
+import { cleanOddsSuggestion, wagerOddsPoint } from './odds'
 
 export interface ValidationResult {
   valid: boolean
@@ -56,15 +57,22 @@ export const validateWager = (wager: Wager, rules: HouseRules, mainPoint: number
   if (wager.family === 'ce' && wager.amount % 2 !== 0) errors.push('C&E scales evenly in $2 increments.')
   if (wager.oddsAmount && wager.oddsAmount < 0) errors.push('Odds cannot be negative.')
   if (wager.oddsAmount) {
-    const parentPoint = wager.family === 'pass' || wager.family === 'dontPass' ? mainPoint : wager.destination
+    const parentPoint = wagerOddsPoint(wager, mainPoint as typeof BOX_NUMBERS[number] | null)
     if (!parentPoint) errors.push('Odds require an established parent point.')
     const max = wager.family === 'dontPass' || wager.family === 'dontCome' ? rules.maxDontOdds : rules.maxPassOdds
     if (wager.oddsAmount > wager.amount * max) errors.push(`Odds exceed the ${max}X house maximum.`)
   }
 
-  const unit = cleanUnitFor(wager)
-  const denomination = wager.oddsAmount || wager.amount
-  if (unit && denomination % unit !== 0) warnings.push(`This amount produces a fractional chip payout. Clean unit: $${unit}.`)
+  if (wager.oddsAmount) {
+    const parentPoint = wagerOddsPoint(wager, mainPoint as typeof BOX_NUMBERS[number] | null)
+    if (parentPoint) {
+      const suggestion = cleanOddsSuggestion(wager, parentPoint, rules)
+      if (suggestion !== null) warnings.push(`Clean payout: $${suggestion}.`)
+    }
+  } else {
+    const unit = cleanUnitFor(wager)
+    if (unit && wager.amount % unit !== 0) warnings.push(`This amount produces a fractional chip payout. Clean unit: $${unit}.`)
+  }
 
   return { valid: errors.length === 0, errors, warnings }
 }

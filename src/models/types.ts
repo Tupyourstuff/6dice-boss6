@@ -55,6 +55,9 @@ export interface Wager {
   oddsAmount?: number
   working: boolean
   workingOverride?: 'working' | 'off'
+  repeat?: boolean
+  oddsWorking?: boolean
+  oddsWorkingOverride?: 'working' | 'off'
   hornHigh?: HornNumber
   createdAtRoll: number
 }
@@ -79,7 +82,30 @@ export interface Roll {
   semantic: 'standard' | 'comeOutNatural' | 'comeOutCraps' | 'sevenOut'
 }
 
-export type TablePhase = 'betsOpen' | 'settlementPreview' | 'handSummary'
+export interface GamingTotals {
+  paid: number
+  lost: number
+  commission: number
+  net: number
+  settlements: number
+}
+
+export interface BuyInEntry {
+  id: string
+  amount: number
+  createdAt: string
+  kind: 'original' | 'rebuy'
+}
+
+export interface PendingRepeat {
+  id: string
+  playerId: string
+  family: 'come' | 'dontCome'
+  amount: number
+  createdAtRoll: number
+}
+
+export type TablePhase = 'betsOpen' | 'settlementPreview' | 'handAccounting' | 'handSummary'
 
 export interface Session {
   id: string
@@ -90,6 +116,11 @@ export interface Session {
   point: BoxNumber | null
   phase: TablePhase
   rollHistory: Roll[]
+  pendingRepeats: PendingRepeat[]
+  sessionAccounting: Record<string, GamingTotals>
+  handAccounting: Record<string, GamingTotals>
+  lastHandSummary: Record<string, GamingTotals> | null
+  buyIns: Record<string, BuyInEntry[]>
   revision: number
   committedTransactionIds: string[]
   openedAt: string
@@ -120,6 +151,7 @@ export interface SettlementPreview {
   sessionRevision: number
   roll: Roll
   items: SettlementItem[]
+  accounting: Record<string, GamingTotals>
   nextPoint: BoxNumber | null
   establishesPoint: boolean
   handEnded: boolean

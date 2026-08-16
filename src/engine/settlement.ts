@@ -1,4 +1,5 @@
 import type { BoxNumber, HouseRules, Roll, Session, SettlementItem, SettlementPreview, Wager } from '../models/types'
+import { aggregateSettlementAccounting } from './accounting'
 import { wagerLabel } from './labels'
 import { buyCommission, buyProfit, dontOddsProfit, fieldMultiplier, hardwayProfit, hornComponentAmounts, isCraps, layCommission, layProfit, passOddsProfit, placeProfit, straightProfit } from './payouts'
 
@@ -39,7 +40,7 @@ const item = (
   ...values,
 })
 
-const winContract = (wager: Wager, oddsProfit = 0): SettlementItem => {
+const winContract = (wager: Wager, oddsProfit = 0, includeOdds = true): SettlementItem => {
   const odds = wager.oddsAmount ?? 0
   const gross = wager.amount + oddsProfit
   const stake = wager.amount + odds
@@ -49,13 +50,24 @@ const winContract = (wager: Wager, oddsProfit = 0): SettlementItem => {
     stakeReturned: stake,
     chipsDelivered: gross + stake,
     remains: false,
-    note: odds ? `Flat and $${odds} odds resolve; both stakes return.` : 'Winning stake returns with profit.',
+    note: odds
+      ? includeOdds
+        ? `Flat and $${odds} odds resolve; both stakes return.`
+        : `Flat wins; $${odds} OFF odds are protected and returned.`
+      : 'Winning stake returns with profit.',
   })
 }
 
-const loseContract = (wager: Wager): SettlementItem => {
-  const lost = wager.amount + (wager.oddsAmount ?? 0)
-  return item(wager, 'lose', { netProfit: -lost, remains: false, note: `Collect $${lost}.` })
+const loseContract = (wager: Wager, includeOdds = true): SettlementItem => {
+  const odds = wager.oddsAmount ?? 0
+  const lost = wager.amount + (includeOdds ? odds : 0)
+  return item(wager, 'lose', {
+    netProfit: -lost,
+    stakeReturned: includeOdds ? 0 : odds,
+    chipsDelivered: includeOdds ? 0 : odds,
+    remains: false,
+    note: includeOdds || !odds ? `Collect $${lost}.` : `Collect $${wager.amount} flat; return $${odds} OFF odds.`,
+  })
 }
 
 const evaluateWager = (wager: Wager, point: BoxNumber | null, roll: Roll, rules: HouseRules): SettlementItem => {
@@ -94,8 +106,11 @@ const evaluateWager = (wager: Wager, point: BoxNumber | null, roll: Roll, rules:
         if (isCraps(total)) return loseContract(wager)
         return item(wager, 'move', { destination: total as BoxNumber, remains: true, note: `Travels to ${total}.` })
       }
-      if (total === wager.destination) return winContract(wager, odds ? passOddsProfit(odds, wager.destination) : 0)
-      if (total === 7) return loseContract(wager)
+      if (total === wager.destination) {
+        const oddsAreWorking = wager.oddsWorking !== false
+        return winContract(wager, oddsAreWorking && odds ? passOddsProfit(odds, wager.destination) : 0, oddsAreWorking)
+      }
+      if (total === 7) return loseContract(wager, wager.oddsWorking !== false)
       return item(wager, 'noChange', { remains: true })
 
     case 'dontCome':
@@ -105,8 +120,11 @@ const evaluateWager = (wager: Wager, point: BoxNumber | null, roll: Roll, rules:
         if (total === 7 || total === 11) return loseContract(wager)
         return item(wager, 'move', { destination: total as BoxNumber, remains: true, note: `Travels behind ${total}.` })
       }
-      if (total === wager.destination) return loseContract(wager)
-      if (total === 7) return winContract(wager, odds ? dontOddsProfit(odds, wager.destination) : 0)
+      if (total === wager.destination) return loseContract(wager, wager.oddsWorking !== false)
+      if (total === 7) {
+        const oddsAreWorking = wager.oddsWorking !== false
+        return winContract(wager, oddsAreWorking && odds ? dontOddsProfit(odds, wager.destination) : 0, oddsAreWorking)
+      }
       return item(wager, 'noChange', { remains: true })
 
     case 'place':
@@ -214,12 +232,14 @@ export const evaluateRoll = (session: Session, inputRoll: Roll, rules: HouseRule
           ? 'comeOutCraps'
           : 'standard',
   }
+  const items = session.players.flatMap((player) => player.wagers.map((wager) => evaluateWager(wager, session.point, roll, rules)))
   return {
     id: uid('settlement'),
     sessionId: session.id,
     sessionRevision: session.revision,
     roll,
-    items: session.players.flatMap((player) => player.wagers.map((wager) => evaluateWager(wager, session.point, roll, rules))),
+    items,
+    accounting: aggregateSettlementAccounting(items, session.players.map((player) => player.id)),
     nextPoint,
     establishesPoint,
     handEnded,

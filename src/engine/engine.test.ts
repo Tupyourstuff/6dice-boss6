@@ -68,14 +68,15 @@ describe('Pass Line state machine', () => {
     const { preview, next } = settle(table([bet], 8), 8)
     expect(preview.items[0]).toMatchObject({ outcome: 'win', netProfit: 10, stakeReturned: 10 })
     expect(next.point).toBeNull()
-    expect(next.players[0].wagers).toHaveLength(0)
+    expect(next.players[0].wagers).toHaveLength(1)
+    expect(next.players[0].wagers[0]).toMatchObject({ family: 'pass', amount: 10, repeat: true })
   })
 
   it('point-on 7 loses Pass and ends the hand', () => {
     const bet = wager('p1', 'pass', 10)
     const { preview, next } = settle(table([bet], 8), 7)
     expect(preview.handEnded).toBe(true)
-    expect(next.phase).toBe('handSummary')
+    expect(next.phase).toBe('handAccounting')
     expect(preview.items[0].outcome).toBe('lose')
   })
 })
@@ -306,7 +307,7 @@ describe('Shooter counter semantics', () => {
     expect(session.shooter.rollCount).toBe(1); expect(session.phase).toBe('betsOpen')
     session = { ...session, point: 8 }
     session = settle(session, 7).next
-    expect(session.shooter.rollCount).toBe(2); expect(session.phase).toBe('handSummary')
+    expect(session.shooter.rollCount).toBe(2); expect(session.phase).toBe('handAccounting')
     expect(session.rollHistory.at(-1)?.semantic).toBe('sevenOut')
   })
 })

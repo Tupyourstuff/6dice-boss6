@@ -16,6 +16,7 @@ interface ChoiceControlProps<T extends string | number> {
 export function ChoiceControl<T extends string | number>({ label, value, options, onChange, className = '' }: ChoiceControlProps<T>) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const listId = useId()
   const selected = options.find((option) => option.value === value) ?? options[0]
 
@@ -35,6 +36,14 @@ export function ChoiceControl<T extends string | number>({ label, value, options
     }
   }, [open])
 
+  useEffect(() => {
+    if (!open || !list.current) return
+    const selectedOption = list.current.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!selectedOption) return
+    const target = selectedOption.offsetTop - (list.current.clientHeight - selectedOption.offsetHeight) / 2
+    list.current.scrollTop = Math.max(0, target)
+  }, [open])
+
   return (
     <div className={`choice-control ${className}`} ref={root}>
       <span className="choice-control__label">{label}</span>
@@ -48,7 +57,7 @@ export function ChoiceControl<T extends string | number>({ label, value, options
       >
         <strong>{selected?.label}</strong><i aria-hidden="true">⌄</i>
       </button>
-      {open && <div className="choice-control__popover" id={listId} role="listbox" aria-label={label}>
+      {open && <div className="choice-control__popover" id={listId} role="listbox" aria-label={label} ref={list} onPointerDown={(event) => event.stopPropagation()} onPointerMove={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
         {options.map((option) => <button
           type="button"
           role="option"

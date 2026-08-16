@@ -3,9 +3,11 @@ import { Brand } from '../components/Brand'
 import { ChipRail } from '../components/ChipRail'
 import { Sheet } from '../components/Sheet'
 import { wagerLabel } from '../engine/labels'
+import { moneyOnTable } from '../engine/accounting'
 import { money } from '../engine/payouts'
-import { commitSettlement, advanceShooter } from '../engine/state'
+import { commitSettlement, advanceShooter, showHandStreak } from '../engine/state'
 import { createRoll, evaluateRoll } from '../engine/settlement'
+import { sortWagers } from '../engine/wagers'
 import type { HouseRules, Session, SettlementPreview, Wager } from '../models/types'
 import { compactPlayerName } from '../utils/names'
 
@@ -16,7 +18,7 @@ interface Props {
   onNavigate: (screen: 'table' | 'roster' | 'pit' | 'quickPay') => void
   onEnd: () => void
   onAddWager: (wager: Wager) => void
-  onUpdateWager: (id: string, update: Partial<Pick<Wager, 'amount' | 'oddsAmount' | 'working'>>) => void
+  onUpdateWager: (id: string, update: Partial<Pick<Wager, 'amount' | 'oddsAmount' | 'working' | 'repeat' | 'oddsWorking'>>) => void
   onTakeDown: (id: string) => void
 }
 
@@ -54,6 +56,7 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
   const selected = session.players.find((player) => player.id === selectedPlayerId) ?? session.players[0]
   const recent = session.rollHistory.slice(-8)
   const activeTotal = session.players.reduce((sum, player) => sum + player.wagers.length, 0)
+  const selectedWagers = sortWagers(selected.wagers)
 
   useEffect(() => {
     if (session.phase !== 'handSummary') return
@@ -85,6 +88,19 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
 
   const affected = useMemo(() => preview?.items.filter((item) => item.outcome !== 'noChange') ?? [], [preview])
 
+  if (session.phase === 'handAccounting') {
+    const summary = session.lastHandSummary ?? session.handAccounting
+    const activePlayers = session.players.filter((player) => (summary[player.id]?.settlements ?? 0) > 0)
+    return <main className="player-hand-accounting page-shell">
+      <header><Brand compact /><p className="eyebrow">SEVEN-OUT · {compactPlayerName(shooter.name).toUpperCase()}’S HAND</p><h1>Player hand P/L</h1><p>Entire hand · gaming results only</p></header>
+      <section className="hand-accounting-list" aria-label="Player hand profit and loss">{activePlayers.length ? activePlayers.map((player) => {
+        const total = summary[player.id]
+        return <article className="hand-accounting-row" key={player.id}><h2>{player.name}</h2><dl><div><dt>Paid</dt><dd className={total.paid > 0 ? 'money-positive' : ''}>{total.paid > 0 ? '+' : ''}{money(total.paid)}</dd></div><div><dt>Lost</dt><dd className={total.lost > 0 ? 'money-negative' : ''}>{total.lost > 0 ? '−' : ''}{money(total.lost)}</dd></div>{total.commission > 0 && <div><dt>Commission</dt><dd>−{money(total.commission)}</dd></div>}</dl><div className={`hand-net ${total.net > 0 ? 'money-positive' : total.net < 0 ? 'money-negative' : ''}`}><span>NET</span><strong>{total.net > 0 ? '+' : total.net < 0 ? '−' : ''}{money(Math.abs(total.net))}</strong></div></article>
+      }) : <p className="empty-state">No gaming settlements during this hand.</p>}</section>
+      <button className="primary-button full-width hand-accounting-continue" onClick={() => onSession(showHandStreak(session))}>CONTINUE TO HAND</button>
+    </main>
+  }
+
   if (session.phase === 'handSummary') {
     return <main className="hand-summary"><div className="hand-summary__content"><Brand compact /><p className="eyebrow">{compactPlayerName(shooter.name).toUpperCase()}’S HAND</p><strong>{session.shooter.rollCount}</strong><span>ROLLS</span><button onClick={() => onSession(advanceShooter(session))}>NEXT SHOOTER</button></div></main>
   }
@@ -111,7 +127,7 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
 
       <section className="player-focus">
         <div className="player-pills compact" role="tablist">{session.players.map((player) => <button role="tab" aria-selected={player.id === selected.id} aria-label={player.name} title={player.name} className={player.id === selected.id ? 'active' : ''} onClick={() => setSelectedPlayerId(player.id)} key={player.id}>{compactPlayerName(player.name)}</button>)}</div>
-        <div className="player-summary"><div><span>ON LAYOUT</span><strong>{selected.wagers.length}</strong></div><ul>{selected.wagers.slice(0, 3).map((wager) => <li key={wager.id}><span>{wagerLabel(wager)}</span><b>{money(wager.amount + (wager.oddsAmount ?? 0))}</b></li>)}{selected.wagers.length === 0 && <li className="muted">No active wagers</li>}{selected.wagers.length > 3 && <li className="muted">+{selected.wagers.length - 3} more in Chip Rail</li>}</ul></div>
+        <div className="player-summary"><div className="player-summary__stats"><span>ON LAYOUT<strong>{selected.wagers.length}</strong></span><span>ON TABLE<strong>{money(moneyOnTable(selected))}</strong></span></div><ul>{selectedWagers.slice(0, 3).map((wager) => <li key={wager.id}><span>{wagerLabel(wager)}</span><b>{money(wager.amount + (wager.oddsAmount ?? 0))}</b></li>)}{selected.wagers.length === 0 && <li className="muted">No active wagers</li>}{selected.wagers.length > 3 && <li className="muted">+{selected.wagers.length - 3} more in Chip Rail</li>}</ul></div>
       </section>
 
       <section className="roll-console">
@@ -134,7 +150,7 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
         <div className="settlement-actions"><button className="text-button" onClick={() => setPreview(null)}>EDIT ROLL</button><button className={`settle-button ${settling ? 'settled' : ''}`} onClick={settle}>{settling ? <><span>✓</span> SETTLED</> : <>SETTLE <span>□</span></>}</button></div>
       </Sheet>}
 
-      {menuOpen && <Sheet title="Table Control" eyebrow="DICE BOSS" onClose={() => setMenuOpen(false)}><div className="menu-list"><button onClick={() => { setMenuOpen(false); onNavigate('roster') }}>ROSTER <span>Next-table seating</span></button><button onClick={() => { setMenuOpen(false); onNavigate('pit') }} className="pit-label">THE PIT <span>House rules</span></button><button onClick={() => { setMenuOpen(false); onNavigate('quickPay') }}>QUICK PAY <span>Independent payout</span></button><button className="danger" onClick={onEnd}>CLOSE TABLE <span>Ends this session</span></button></div></Sheet>}
+      {menuOpen && <Sheet title="Table Control" eyebrow="DICE BOSS" onClose={() => setMenuOpen(false)}><div className="menu-list"><button onClick={() => { setMenuOpen(false); onNavigate('roster') }}>ROSTER <span>Session bankroll · seating</span></button><button onClick={() => { setMenuOpen(false); onNavigate('pit') }} className="pit-label">THE PIT <span>House rules</span></button><button onClick={() => { setMenuOpen(false); onNavigate('quickPay') }}>QUICK PAY <span>Independent payout</span></button><button className="danger" onClick={onEnd}>CLOSE TABLE <span>Ends this session</span></button></div></Sheet>}
     </main>
   )
 }
