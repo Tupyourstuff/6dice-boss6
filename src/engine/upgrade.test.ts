@@ -64,20 +64,49 @@ describe('repeat mode', () => {
     expect(pushed.session.handAccounting.p1.net).toBe(0)
   })
 
-  it('rebooks Come immediately when legal and defers it across seven-out', () => {
-    const comeBar = bet('p1', 'come', 10)
-    const immediate = roll(table([comeBar], 8), 11).session
-    expect(immediate.players[0].wagers[0]).toMatchObject({ family: 'come', amount: 10, repeat: true })
+  it('pays only profit on each bar eleven and keeps exactly one fresh Come flat at the pressed amount', () => {
+    const come = bet('p1', 'come', 10, { repeat: false })
+    let session = addWager(table([], 8), come, rules())
+    expect(() => updateWager(session, come.id, { repeat: true }, rules())).toThrow(/Repeat/)
+    session = updateWager(session, come.id, { amount: 20 }, rules())
+    for (let win = 1; win <= 2; win++) {
+      const originalId = session.players[0].wagers[0].id
+      const turn = roll(session, 11)
+      expect(turn.preview.items[0]).toMatchObject({ wagerId: originalId, grossProfit: 20, chipsDelivered: 20, stakeReturned: 0 })
+      session = turn.session
+      expect(session.players[0].wagers).toHaveLength(1)
+      const replacement = session.players[0].wagers[0]
+      expect(replacement).toMatchObject({ family: 'come', amount: 20 })
+      expect(replacement.id).not.toBe(originalId)
+      expect(replacement.repeat).toBeUndefined()
+      expect(replacement.oddsAmount).toBeUndefined()
+      expect(session.sessionAccounting.p1.net).toBe(20 * win)
+    }
+  })
 
-    const travelled = bet('p1', 'come', 10, { destination: 5, oddsAmount: 20 })
-    let deferred = roll(table([travelled], 8), 7).session
-    expect(deferred.players[0].wagers).toHaveLength(0)
-    expect(deferred.pendingRepeats).toHaveLength(1)
-    deferred = advanceShooter(showHandStreak(deferred))
-    deferred = roll(deferred, 6).session
-    expect(deferred.pendingRepeats).toHaveLength(0)
-    expect(deferred.players[0].wagers[0]).toMatchObject({ family: 'come', amount: 10 })
-    expect(deferred.players[0].wagers[0].oddsAmount).toBeUndefined()
+  it.each([2, 3, 7, 12])('clears Come on a bar %i without booking a future wager', (total) => {
+    const turn = roll(table([bet('p1', 'come', 10, { repeat: true })], 8), total)
+    expect(turn.preview.items[0].netProfit).toBe(total === 7 ? 10 : -10)
+    expect(turn.session.players[0].wagers).toHaveLength(0)
+    expect(turn.session.pendingRepeats).toHaveLength(0)
+  })
+
+  it.each([5, 7])('settles a traveled Come and its odds once on %i', (total) => {
+    const come = bet('p1', 'come', 10, { repeat: true })
+    let session = roll(table([come], 8), 5).session
+    expect(session.players[0].wagers[0].destination).toBe(5)
+    session = updateWager(session, come.id, { oddsAmount: 20 }, rules())
+    session = roll(session, 11).session
+    expect(session.players[0].wagers[0]).toMatchObject({ id: come.id, destination: 5, oddsAmount: 20 })
+    expect(session.sessionAccounting.p1.net).toBe(0)
+    session = roll(session, total).session
+    expect(session.sessionAccounting.p1.net).toBe(total === 5 ? 40 : -30)
+    expect(session.players[0].wagers).toHaveLength(0)
+    expect(session.pendingRepeats).toHaveLength(0)
+    if (total === 7) {
+      session = roll(advanceShooter(showHandStreak(session)), 6).session
+      expect(session.players[0].wagers).toHaveLength(0)
+    }
   })
 
   it.each([2, 3])('rebooks Don\'t Come after %i without carrying prior odds', (total) => {
@@ -216,9 +245,33 @@ describe('persistence migration', () => {
     delete wagers[0].oddsWorking
     const state = migratePersistedState({ version: 1, roster: roster(), houseRules: rules(), session: legacy as unknown as Session } satisfies PersistedState)
     expect(state.version).toBe(2)
-    expect(state.session?.players[0].wagers[0]).toMatchObject({ repeat: true, oddsWorking: false })
+    expect(state.session?.players[0].wagers[0].repeat).toBeUndefined()
+    expect(state.session?.players[0].wagers[0].oddsWorking).toBe(false)
     expect(state.session?.sessionAccounting.p1.net).toBe(0)
     expect(state.session?.handAccounting.p1.net).toBe(0)
     expect(state.session?.buyIns.p1).toEqual([])
+  })
+
+  it('discards old Come repeat preferences and queued Come bets while retaining live bets, funds and Don’t Come repeats', () => {
+    const come = bet('p1', 'come', 10, { destination: 9, oddsAmount: 20, oddsWorking: true, repeat: true })
+    const calledWorking = bet('p2', 'dontCome', 10, { destination: 5, oddsWorkingOverride: 'working', oddsAmount: 30, repeat: false })
+    const session = addBuyIn(table([come, calledWorking]), 'p1', 200)
+    const legacy = {
+      ...session,
+      pendingRepeats: [
+        { id: 'obsolete', playerId: 'p1', family: 'come', amount: 10, createdAtRoll: 0 },
+        { id: 'keep', playerId: 'p2', family: 'dontCome', amount: 10, createdAtRoll: 0 },
+      ],
+    }
+    const stored = { version: 2, roster: roster(), houseRules: rules(), session: legacy }
+    const migrated = migratePersistedState(JSON.parse(JSON.stringify(stored))).session!
+    expect(migrated.players[0].wagers[0]).toMatchObject({ id: come.id, oddsAmount: 20, oddsWorking: false })
+    expect(migrated.players[0].wagers[0].repeat).toBeUndefined()
+    expect(migrated.players[1].wagers[0]).toMatchObject({ id: calledWorking.id, oddsWorking: true, repeat: false })
+    expect(migrated.buyIns).toEqual(session.buyIns)
+    expect(migrated.sessionAccounting).toEqual(session.sessionAccounting)
+    const next = roll(migrated, 6).session
+    expect(next.players[0].wagers.map((wager) => wager.id)).toEqual([come.id])
+    expect(next.players[1].wagers.map((wager) => wager.id)).toEqual([calledWorking.id, 'keep'])
   })
 })

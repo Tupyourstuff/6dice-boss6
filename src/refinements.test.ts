@@ -32,6 +32,11 @@ describe('focused gameplay refinements', () => {
     expect(fullName).toBe('  Avery Morgan-Smith  ')
   })
 
+  it('keeps the seat number visible when switching between default players', () => {
+    const seats = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5']
+    expect(seats.map(compactPlayerName)).toEqual(seats)
+  })
+
   it('normalizes the legacy persisted come-out-seven semantic', () => {
     const players = [{ id: 'p1', name: 'Avery Morgan', wagers: [] }]
     const session = createSession(players)

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 
 export interface ChoiceOption<T extends string | number> {
   value: T
@@ -15,58 +15,90 @@ interface ChoiceControlProps<T extends string | number> {
 
 export function ChoiceControl<T extends string | number>({ label, value, options, onChange, className = '' }: ChoiceControlProps<T>) {
   const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
+  const [focusedValue, setFocusedValue] = useState(value)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  const listId = useId()
+  const backdropPress = useRef(false)
+  const dialogId = useId()
   const selected = options.find((option) => option.value === value) ?? options[0]
 
-  useEffect(() => {
-    if (!open) return
-    const closeFromOutside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
+  function openPicker() {
+    if (!dialog.current || !list.current) return
+    // The native top layer escapes both the rail's scroller and the sheet's clipping.
+    dialog.current.showModal()
+    setOpen(true)
+    const current = list.current.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+    if (current) {
+      current.focus({ preventScroll: true })
+      const optionBounds = current.getBoundingClientRect()
+      const listBounds = list.current.getBoundingClientRect()
+      if (optionBounds.bottom > listBounds.bottom) list.current.scrollTop += optionBounds.bottom - listBounds.bottom
+      else if (optionBounds.top < listBounds.top) list.current.scrollTop += optionBounds.top - listBounds.top
     }
-    const closeFromEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('pointerdown', closeFromOutside)
-    window.addEventListener('keydown', closeFromEscape)
-    return () => {
-      window.removeEventListener('pointerdown', closeFromOutside)
-      window.removeEventListener('keydown', closeFromEscape)
-    }
-  }, [open])
+  }
 
-  useEffect(() => {
-    if (!open || !list.current) return
-    const selectedOption = list.current.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!selectedOption) return
-    const target = selectedOption.offsetTop - (list.current.clientHeight - selectedOption.offsetHeight) / 2
-    list.current.scrollTop = Math.max(0, target)
-  }, [open])
+  function navigateOptions(event: KeyboardEvent<HTMLDivElement>) {
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    const index = buttons.indexOf(event.target as HTMLButtonElement)
+    if (index < 0) return
+    let next = index
+    switch (event.key) {
+      case 'ArrowUp': case 'ArrowLeft': next = Math.max(0, index - 1); break
+      case 'ArrowDown': case 'ArrowRight': next = Math.min(buttons.length - 1, index + 1); break
+      case 'Home': next = 0; break
+      case 'End': next = buttons.length - 1; break
+      default: return
+    }
+    event.preventDefault()
+    buttons[next].focus()
+  }
 
   return (
-    <div className={`choice-control ${className}`} ref={root}>
+    <div className={`choice-control ${className}`}>
       <span className="choice-control__label">{label}</span>
       <button
+        ref={trigger}
         type="button"
         className="choice-control__trigger"
         aria-expanded={open}
-        aria-controls={listId}
-        aria-haspopup="listbox"
-        onClick={() => setOpen((current) => !current)}
+        aria-controls={dialogId}
+        aria-haspopup="dialog"
+        onClick={openPicker}
       >
         <strong>{selected?.label}</strong><i aria-hidden="true">⌄</i>
       </button>
-      {open && <div className="choice-control__popover" id={listId} role="listbox" aria-label={label} ref={list} onPointerDown={(event) => event.stopPropagation()} onPointerMove={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
-        {options.map((option) => <button
-          type="button"
-          role="option"
-          aria-selected={option.value === value}
-          className={option.value === value ? 'active' : ''}
-          key={option.value}
-          onClick={() => { onChange(option.value); setOpen(false) }}
-        >{option.label}</button>)}
-      </div>}
+      <dialog
+        ref={dialog}
+        id={dialogId}
+        className="choice-picker"
+        aria-label={`Choose ${label.toLowerCase()}`}
+        onClose={() => {
+          setOpen(false)
+          trigger.current?.focus({ preventScroll: true })
+        }}
+        onPointerDown={(event) => { backdropPress.current = event.target === event.currentTarget }}
+        onClick={(event) => {
+          if (backdropPress.current && event.target === event.currentTarget) dialog.current?.close()
+        }}
+      >
+        <header className="choice-picker__header">
+          <span>{label}</span>
+          <button type="button" className="icon-button" aria-label="Close choices" onClick={() => dialog.current?.close()}>×</button>
+        </header>
+        <div className="choice-control__popover" role="listbox" aria-label={label} ref={list} onKeyDown={navigateOptions}>
+          {options.map((option) => <button
+            type="button"
+            role="option"
+            aria-selected={option.value === value}
+            tabIndex={option.value === focusedValue ? 0 : -1}
+            className={option.value === value ? 'active' : ''}
+            key={option.value}
+            onFocus={() => setFocusedValue(option.value)}
+            onClick={() => { dialog.current?.close(); onChange(option.value) }}
+          >{option.label}</button>)}
+        </div>
+      </dialog>
     </div>
   )
 }

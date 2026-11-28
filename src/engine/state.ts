@@ -1,7 +1,7 @@
 import type { BuyInEntry, HouseRules, PendingRepeat, Player, Session, SettlementPreview, Wager } from '../models/types'
 import { emptyGamingTotals, mergeAccountingRecords } from './accounting'
 import { validateWager } from './validation'
-import { isRepeatableWager } from './wagers'
+import { isRepeatableWager, normalizeRepeat } from './wagers'
 
 const uid = (prefix: string): string => `${prefix}-${crypto.randomUUID()}`
 
@@ -37,8 +37,7 @@ export const addWager = (session: Session, wager: Wager, rules: HouseRules): Ses
   if (!session.players.some((player) => player.id === wager.playerId)) throw new Error('Player is not seated at this table.')
   if ((wager.family === 'come' || wager.family === 'dontCome') && session.point === null) throw new Error('Come and Don\'t Come require an established table point.')
   const normalizedWager: Wager = {
-    ...wager,
-    ...(isRepeatableWager(wager) && typeof wager.repeat !== 'boolean' ? { repeat: true } : {}),
+    ...normalizeRepeat(wager),
     ...((wager.family === 'come' || wager.family === 'dontCome') && wager.destination && typeof wager.oddsWorking !== 'boolean'
       ? { oddsWorking: session.point !== null }
       : {}),
@@ -79,7 +78,7 @@ export const updateWager = (
   if (typeof update.amount === 'number' && ((wager.family === 'pass' && session.point !== null) || (wager.family === 'come' && wager.destination))) {
     throw new Error('The flat contract wager is locked; odds may still be changed.')
   }
-  if (typeof update.repeat === 'boolean' && !isRepeatableWager(wager)) throw new Error('Repeat is only available for line and Come wagers.')
+  if (typeof update.repeat === 'boolean' && !isRepeatableWager(wager)) throw new Error("Repeat is only available for Pass, Don't Pass and Don't Come.")
   const nextWager = {
     ...wager,
     ...update,
@@ -104,7 +103,7 @@ const repeatWager = (
   amount: number,
   createdAtRoll: number,
   id = uid('wager'),
-): Wager => ({ id, playerId, family, amount, working: true, repeat: true, oddsWorking: true, createdAtRoll })
+): Wager => normalizeRepeat({ id, playerId, family, amount, working: true, createdAtRoll })
 
 export const commitSettlement = (session: Session, preview: SettlementPreview, rules: HouseRules): Session => {
   if (preview.sessionId !== session.id || preview.sessionRevision !== session.revision) throw new Error('The table changed after this preview. Re-enter the roll.')
@@ -119,18 +118,19 @@ export const commitSettlement = (session: Session, preview: SettlementPreview, r
       const settlement = byWager.get(wager.id)
       if (!settlement) return [wager]
       if (!settlement.remains) {
+        if (wager.family === 'come' && settlement.rebookComeFlat) {
+          return [repeatWager(player.id, 'come', wager.amount, session.rollHistory.length + 1)]
+        }
         if (!isRepeatableWager(wager) || wager.repeat === false) return []
-        const family = wager.family as 'pass' | 'dontPass' | 'come' | 'dontCome'
-        if (family === 'come' || family === 'dontCome') {
-          if (preview.nextPoint === null) {
-            pendingRepeats.push({ id: uid('wager'), playerId: wager.playerId, family, amount: wager.amount, createdAtRoll: session.rollHistory.length + 1 })
-            return []
-          }
+        const family = wager.family
+        if (family === 'dontCome' && preview.nextPoint === null) {
+          pendingRepeats.push({ id: uid('wager'), playerId: wager.playerId, family, amount: wager.amount, createdAtRoll: session.rollHistory.length + 1 })
+          return []
         }
         return [repeatWager(wager.playerId, family, wager.amount, session.rollHistory.length + 1)]
       }
       if (settlement.outcome === 'move' && settlement.destination) {
-        return [{ ...wager, destination: settlement.destination, oddsWorking: true }]
+        return [{ ...wager, destination: settlement.destination, oddsWorking: preview.nextPoint !== null }]
       }
       if ((movesToComeOut || pointTurnsOn) && ['place', 'buy', 'lay', 'hardway'].includes(wager.family)) {
         const family = wager.family as keyof HouseRules['comeOutWorking']

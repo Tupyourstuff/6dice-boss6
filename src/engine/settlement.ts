@@ -1,7 +1,7 @@
-import type { BoxNumber, HouseRules, Roll, Session, SettlementItem, SettlementPreview, Wager } from '../models/types'
+import type { BoxNumber, HornNumber, HouseRules, Roll, Session, SettlementItem, SettlementPreview, Wager } from '../models/types'
 import { aggregateSettlementAccounting } from './accounting'
 import { wagerLabel } from './labels'
-import { buyCommission, buyProfit, dontOddsProfit, fieldMultiplier, hardwayProfit, hornComponentAmounts, isCraps, layCommission, layProfit, passOddsProfit, placeProfit, straightProfit } from './payouts'
+import { buyCommission, buyProfit, combinedBetWin, dontOddsProfit, fieldMultiplier, hardwayProfit, isCraps, layCommission, layProfit, passOddsProfit, placeProfit, straightProfit } from './payouts'
 
 const uid = (prefix: string): string => `${prefix}-${crypto.randomUUID()}`
 const boxes = [4, 5, 6, 8, 9, 10]
@@ -102,7 +102,13 @@ const evaluateWager = (wager: Wager, point: BoxNumber | null, roll: Roll, rules:
 
     case 'come':
       if (!wager.destination) {
-        if (total === 7 || total === 11) return winContract(wager)
+        if (total === 11) {
+          return item(wager, 'win', {
+            grossProfit: wager.amount, netProfit: wager.amount, chipsDelivered: wager.amount,
+            remains: false, rebookComeFlat: true, note: 'Pay even money. Leave the flat stake on Come.',
+          })
+        }
+        if (total === 7) return winContract(wager)
         if (isCraps(total)) return loseContract(wager)
         return item(wager, 'move', { destination: total as BoxNumber, remains: true, note: `Travels to ${total}.` })
       }
@@ -190,21 +196,15 @@ const evaluateWager = (wager: Wager, point: BoxNumber | null, roll: Roll, rules:
     case 'ce': {
       if (wager.amount % 2 !== 0) return item(wager, 'noChange', { remains: true, note: 'Invalid C&E amount; edit before settlement.' })
       if (total === 11 || isCraps(total)) {
-        const half = wager.amount / 2
-        const winningGross = total === 11 ? half * 15 : half * 7
-        const net = winningGross - half
-        return item(wager, 'win', { grossProfit: winningGross, netProfit: net, stakeReturned: half, chipsDelivered: winningGross + half, remains: false, note: `Net includes the losing $${half} component.` })
+        const payout = combinedBetWin('ce', wager.amount, total as HornNumber)
+        return item(wager, 'win', { ...payout, note: `Net includes the losing $${wager.amount / 2} component.` })
       }
       return item(wager, 'lose', { netProfit: -wager.amount, remains: false, note: 'Both one-roll components lose.' })
     }
     case 'horn': case 'hornHigh': {
       if ([2, 3, 11, 12].includes(total)) {
-        const parts = hornComponentAmounts(wager.amount, wager.family === 'hornHigh' ? wager.hornHigh : undefined)
-        const winningStake = parts[total as 2 | 3 | 11 | 12]
-        const winGross = straightProfit(winningStake, total as 2 | 3 | 11 | 12)
-        const losingStake = wager.amount - winningStake
-        const net = winGross - losingStake
-        return item(wager, 'win', { grossProfit: winGross, netProfit: net, stakeReturned: winningStake, chipsDelivered: winGross + winningStake, remains: false, note: `Net subtracts $${losingStake} across losing Horn numbers.` })
+        const payout = combinedBetWin(wager.family, wager.amount, total as HornNumber, wager.hornHigh)
+        return item(wager, 'win', { ...payout, note: `Net subtracts $${wager.amount - payout.stakeReturned} across losing Horn numbers.` })
       }
       return item(wager, 'lose', { netProfit: -wager.amount, remains: false, note: 'All four Horn numbers lose.' })
     }

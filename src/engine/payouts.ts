@@ -87,5 +87,14 @@ export const hornComponentAmounts = (
   return result
 }
 
+export const combinedBetWin = (family: 'ce' | 'horn' | 'hornHigh', amount: number, total: HornNumber, high?: HornNumber) => {
+  const stakeReturned = family === 'ce' ? amount / 2 : hornComponentAmounts(amount, high)[total]
+  const grossProfit = family === 'ce'
+    ? stakeReturned * (total === 11 ? 15 : 7)
+    : straightProfit(stakeReturned, total)
+  const chipsDelivered = grossProfit + stakeReturned
+  return { grossProfit, stakeReturned, chipsDelivered, netProfit: chipsDelivered - amount }
+}
+
 export const money = (value: number): string =>
   value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(value) ? 0 : 2 })

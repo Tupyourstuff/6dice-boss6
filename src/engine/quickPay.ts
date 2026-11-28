@@ -1,5 +1,5 @@
 import type { BoxNumber, HornNumber, HouseRules, QuickPayResult, WagerFamily } from '../models/types'
-import { buyCommission, buyProfit, dontOddsProfit, hardwayProfit, hornComponentAmounts, layCommission, layProfit, passOddsProfit, placeProfit, straightProfit } from './payouts'
+import { buyCommission, buyProfit, combinedBetWin, dontOddsProfit, hardwayProfit, layCommission, layProfit, passOddsProfit, placeProfit, straightProfit } from './payouts'
 
 export type QuickPayKind = WagerFamily | 'passOdds' | 'dontPassOdds' | 'comeOdds' | 'dontComeOdds'
 
@@ -92,22 +92,21 @@ export const quickPay = (
     case 'ce': {
       if (![2, 3, 11, 12].includes(target ?? 0)) return invalid('Choose a Craps total or 11.', amount)
       if (amount % 2 !== 0) return invalid('C&E requires an even amount.', amount)
-      const half = amount / 2
-      const winGross = target === 11 ? half * 15 : half * 7
-      grossProfit = winGross - half; stakeReturned = half; label = `C&E · ${target}`
-      explanation = 'Net profit includes the losing half of the combined wager.'
-      break
+      return result({
+        wager: amount, label: `C&E · ${target}`, commission: 0, remains: false,
+        ...combinedBetWin(kind, amount, target as HornNumber),
+        explanation: 'Net profit includes the losing half of the combined wager.',
+      })
     }
     case 'horn': case 'hornHigh': {
       if (![2, 3, 11, 12].includes(target ?? 0)) return invalid('Choose the winning Horn number.', amount)
       if (kind === 'horn' && amount % 4 !== 0) return invalid('Equal Horn wagers must divide by four.', amount)
       if (kind === 'hornHigh' && (!hornHigh || amount % 4 === 0)) return invalid('Choose which Horn number is high for this uneven amount.', amount)
-      const parts = hornComponentAmounts(amount, kind === 'hornHigh' ? hornHigh : undefined)
-      const winningStake = parts[target as HornNumber]
-      const winGross = straightProfit(winningStake, target as HornNumber)
-      grossProfit = winGross - (amount - winningStake); stakeReturned = winningStake; label = `Horn${kind === 'hornHigh' && hornHigh ? ` · High ${hornHigh}` : ''} · ${target}`
-      explanation = 'Net profit subtracts all losing Horn components; only the winning component stake returns.'
-      break
+      return result({
+        wager: amount, label: `Horn${kind === 'hornHigh' ? ` · High ${hornHigh}` : ''} · ${target}`, commission: 0, remains: false,
+        ...combinedBetWin(kind, amount, target as HornNumber, hornHigh),
+        explanation: 'Net profit subtracts all losing Horn components; only the winning component stake returns.',
+      })
     }
     case 'pass': case 'dontPass': case 'come': case 'dontCome':
       grossProfit = amount; label = kind === 'dontPass' ? "Don't Pass" : kind === 'dontCome' ? "Don't Come" : kind === 'pass' ? 'Pass Line' : 'Come'

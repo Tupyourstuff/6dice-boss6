@@ -3,6 +3,7 @@ import { emptyGamingTotals } from '../engine/accounting'
 import { DEFAULT_HOUSE_RULES } from '../models/defaults'
 import { createPlayers } from '../engine/state'
 import { validateHouseRules } from '../engine/validation'
+import { normalizeRepeat } from '../engine/wagers'
 
 const KEY = 'dice-boss:v1'
 const SCHEMA_VERSION = 2
@@ -35,10 +36,9 @@ export const migratePersistedState = (state: PersistedState): PersistedState => 
       players: state.session.players.map((player) => ({
         ...player,
         wagers: player.wagers.map((wager) => ({
-          ...wager,
-          ...(['pass', 'dontPass', 'come', 'dontCome'].includes(wager.family) && typeof wager.repeat !== 'boolean' ? { repeat: true } : {}),
-          ...((wager.family === 'come' || wager.family === 'dontCome') && wager.destination && typeof wager.oddsWorking !== 'boolean'
-            ? { oddsWorking: state.session?.point !== null }
+          ...normalizeRepeat(wager),
+          ...((wager.family === 'come' || wager.family === 'dontCome') && wager.destination
+            ? { oddsWorking: wager.oddsWorkingOverride ? wager.oddsWorkingOverride === 'working' : state.session?.point !== null }
             : {}),
         })),
       })),
@@ -47,7 +47,7 @@ export const migratePersistedState = (state: PersistedState): PersistedState => 
           ? { ...roll, semantic: 'comeOutNatural' }
           : roll
       )),
-      pendingRepeats: state.session.pendingRepeats ?? [],
+      pendingRepeats: (state.session.pendingRepeats ?? []).filter((pending) => pending.family === 'dontCome'),
       sessionAccounting: state.session.sessionAccounting ?? blankAccounting(),
       handAccounting: state.session.handAccounting ?? blankAccounting(),
       lastHandSummary: state.session.lastHandSummary ?? null,

@@ -38,6 +38,8 @@ commitSettlement(current session, reviewed preview, house rules)
 
 No permanent table state changes until the dealer presses **SETTLE**.
 
+In Chip Rail, **PRESS +$10** adds ten dollars to a Come bet before it travels. An 11 in the Come bar pays even money and leaves the flat stake in place. A 7 pays and clears the bet; 2, 3, or 12 clears it as a loss. A box number moves it to that number, where it resolves normally without repeating. Come has no repeat switch.
+
 ## Local development
 
 Requires Node.js 20 or newer.
@@ -57,7 +59,7 @@ npm run build
 npm run preview
 ```
 
-The automated suite independently covers payout ratios, line and odds rules, Bar 12, Field, Hardways, propositions, C&E/Horn net accounting, Buy/Lay vig, Come and Don't Come travel, working/off behavior, take down, press, settlement idempotence, shooter counts, and a multi-player hand with assertions after every roll.
+The automated suite covers payout ratios, line and odds rules, Bar 12, Field, Hardways, propositions, C&E/Horn net accounting, Buy/Lay vig, Come and Don't Come travel, working/off behavior, take down, press, and duplicate settlement prevention. Four- and five-player tests check each player's results against independently calculated balances after every roll, including saved-session reloads and three full rotations of the shooter.
 
 ## PWA and offline behavior
 

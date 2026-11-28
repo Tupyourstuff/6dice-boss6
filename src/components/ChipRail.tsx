@@ -48,7 +48,6 @@ export function ChipRail({ session, rules, selectedPlayerId, onSelectPlayer, onC
   const draft = useMemo<Wager>(() => ({
     id: 'draft', playerId: player.id, family: draftFamily, amount, target: targetFamilies.has(family) ? target as Wager['target'] : undefined,
     working: workingFamilies.has(family) ? (session.point === null ? rules.comeOutWorking[family as keyof HouseRules['comeOutWorking']] : true) : true,
-    repeat: ['pass', 'dontPass', 'come', 'dontCome'].includes(draftFamily),
     hornHigh: family === 'horn' ? hornHighForAmount(amount, hornHigh) : undefined, createdAtRoll: session.rollHistory.length,
   }), [player.id, family, draftFamily, amount, target, hornHigh, session.point, session.rollHistory.length, rules])
   const validation = validateWager(draft, rules, session.point)
@@ -107,6 +106,7 @@ export function ChipRail({ session, rules, selectedPlayerId, onSelectPlayer, onC
           <div className="section-label"><span>ACTIVE WAGERS</span><b>{player.wagers.length} · {money(moneyOnTable(player))} ON TABLE</b></div>
           {player.wagers.length === 0 ? <p className="empty-state">No chips on the layout for {player.name}.</p> : playerWagers.map((wager) => {
             const increment = cleanUnitFor(wager) ?? 1
+            const pressIncrement = wager.family === 'come' ? 10 : increment
             const oddsPoint = wagerOddsPoint(wager, session.point)
             const canOdds = ['pass','dontPass','come','dontCome'].includes(wager.family) && Boolean(oddsPoint)
             const lockedFlat = (wager.family === 'pass' && session.point !== null) || (wager.family === 'come' && Boolean(wager.destination))
@@ -126,7 +126,7 @@ export function ChipRail({ session, rules, selectedPlayerId, onSelectPlayer, onC
                 {isRepeatableWager(wager) && <button className={wager.repeat === false ? '' : 'working'} onClick={() => onUpdate(wager.id, { repeat: wager.repeat === false })}>REPEAT {wager.repeat === false ? 'OFF' : 'ON'}</button>}
                 {session.point === null && (wager.family === 'come' || wager.family === 'dontCome') && wager.destination && Boolean(wager.oddsAmount) && <button className={wager.oddsWorking === false ? '' : 'working'} onClick={() => onUpdate(wager.id, { oddsWorking: wager.oddsWorking === false })}>{wager.oddsWorking === false ? 'ODDS OFF' : 'ODDS WORKING'}</button>}
                 {!lockedFlat && <button aria-label={`Reduce ${wagerLabel(wager)}`} disabled={wager.amount - increment <= 0} onClick={() => onUpdate(wager.id, { amount: wager.amount - increment })}>−</button>}
-                {!lockedFlat && <button onClick={() => onUpdate(wager.id, { amount: wager.amount + increment })}>PRESS +{money(increment)}</button>}
+                {!lockedFlat && <button onClick={() => onUpdate(wager.id, { amount: wager.amount + pressIncrement })}>PRESS +{money(pressIncrement)}</button>}
                 {canOdds && <button className={oddsEditorId === wager.id ? 'working' : ''} onClick={() => openOdds(wager)}>ODDS {wager.oddsAmount ? 'EDIT' : '+'}</button>}
                 {!lockedFlat && <button className="danger" onClick={() => onTakeDown(wager.id)}>TAKE DOWN</button>}
               </div>

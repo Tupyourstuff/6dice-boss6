@@ -64,6 +64,15 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
     return () => window.clearTimeout(timer)
   }, [session, onSession])
 
+  useEffect(() => {
+    if (!settling) return
+    const timer = window.setTimeout(() => {
+      setPreview(null)
+      setSettling(false)
+    }, 360)
+    return () => window.clearTimeout(timer)
+  }, [settling])
+
   const chooseTotal = (total: number) => {
     if (preview) return
     const needsComposition = [4,6,8,10].includes(total) && session.players.some((player) => player.wagers.some((wager) => wager.family === 'hardway' && wager.target === total && wager.working))
@@ -78,17 +87,13 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
 
   const settle = () => {
     if (!preview || settling) return
+    onSession(commitSettlement(session, preview, rules))
     setSettling(true)
-    window.setTimeout(() => {
-      onSession(commitSettlement(session, preview, rules))
-      setPreview(null)
-      setSettling(false)
-    }, 360)
   }
 
   const affected = useMemo(() => preview?.items.filter((item) => item.outcome !== 'noChange') ?? [], [preview])
 
-  if (session.phase === 'handAccounting') {
+  if (session.phase === 'handAccounting' && !settling) {
     const summary = session.lastHandSummary ?? session.handAccounting
     const activePlayers = session.players.filter((player) => (summary[player.id]?.settlements ?? 0) > 0)
     return <main className="player-hand-accounting page-shell">
@@ -107,6 +112,7 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
 
   return (
     <main className="table-screen page-shell">
+      <div inert={Boolean(preview || railOpen || menuOpen || compositionTotal)}>
       <header className="table-header">
         <Brand compact />
         <div className="shooter-status"><span>SHOOTER</span><strong title={shooter.name}>{compactPlayerName(shooter.name)}</strong><em>{session.shooter.rollCount} ROLLS</em></div>
@@ -136,6 +142,7 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
       </section>
 
       <div className="table-dock"><button className={`chip-rail-button ${activeTotal > 0 ? 'is-active' : 'is-idle'}`} onClick={() => setRailOpen(true)}><span>CHIP RAIL</span><b>{activeTotal} ACTIVE</b></button></div>
+      </div>
 
       {railOpen && <ChipRail session={session} rules={rules} selectedPlayerId={selectedPlayerId} onSelectPlayer={setSelectedPlayerId} onClose={() => setRailOpen(false)} onAdd={onAddWager} onUpdate={onUpdateWager} onTakeDown={onTakeDown} />}
 
@@ -147,7 +154,7 @@ export function TableScreen({ session, rules, onSession, onNavigate, onEnd, onAd
           if (!items.length) return null
           return <section className="player-settlement" key={player.id}><h3>{player.name}</h3>{items.map((entry) => <article key={entry.wagerId} className={`settlement-item outcome-${entry.outcome}`}><div><strong>{entry.label} · {money(entry.wagerAmount)}</strong><span>{entry.note}</span></div><div className="outcome"><b>{entry.outcome.toUpperCase()}</b>{entry.netProfit !== 0 && <strong>{entry.netProfit > 0 ? '+' : '−'}{money(Math.abs(entry.netProfit))}</strong>}</div>{entry.commission > 0 && <small>Gross {money(entry.grossProfit)} · Vig {money(entry.commission)}</small>}{entry.stakeReturned > 0 && <small>Stake returned {money(entry.stakeReturned)} · Deliver {money(entry.chipsDelivered)}</small>}</article>)}</section>
         })}</div>
-        <div className="settlement-actions"><button className="text-button" onClick={() => setPreview(null)}>EDIT ROLL</button><button className={`settle-button ${settling ? 'settled' : ''}`} onClick={settle}>{settling ? <><span>✓</span> SETTLED</> : <>SETTLE <span>□</span></>}</button></div>
+        <div className="settlement-actions"><button className="text-button" disabled={settling} onClick={() => setPreview(null)}>EDIT ROLL</button><button className={`settle-button ${settling ? 'settled' : ''}`} disabled={settling} onClick={settle}>{settling ? <><span>✓</span> SETTLED</> : <>SETTLE <span>□</span></>}</button></div>
       </Sheet>}
 
       {menuOpen && <Sheet title="Table Control" eyebrow="DICE BOSS" onClose={() => setMenuOpen(false)}><div className="menu-list"><button onClick={() => { setMenuOpen(false); onNavigate('roster') }}>ROSTER <span>Session bankroll · seating</span></button><button onClick={() => { setMenuOpen(false); onNavigate('pit') }} className="pit-label">THE PIT <span>House rules</span></button><button onClick={() => { setMenuOpen(false); onNavigate('quickPay') }}>QUICK PAY <span>Independent payout</span></button><button className="danger" onClick={onEnd}>CLOSE TABLE <span>Ends this session</span></button></div></Sheet>}

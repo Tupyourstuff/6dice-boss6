@@ -100,7 +100,7 @@ export interface BuyInEntry {
 export interface PendingRepeat {
   id: string
   playerId: string
-  family: 'come' | 'dontCome'
+  family: 'dontCome'
   amount: number
   createdAtRoll: number
 }
@@ -141,6 +141,8 @@ export interface SettlementItem {
   stakeReturned: number
   chipsDelivered: number
   remains: boolean
+  /** A winning Come flat reserves its stake for a new bar wager on eleven. */
+  rebookComeFlat?: true
   note: string
   destination?: BoxNumber
 }

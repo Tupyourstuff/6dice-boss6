@@ -19,7 +19,14 @@ const familyOrder: Record<WagerFamily, number> = {
   ce: 14,
 }
 
-export const isRepeatableWager = (wager: Pick<Wager, 'family'>): boolean => ['pass', 'dontPass', 'come', 'dontCome'].includes(wager.family)
+export const isRepeatableWager = <T extends Pick<Wager, 'family'>>(wager: T): wager is T & { family: 'pass' | 'dontPass' | 'dontCome' } =>
+  wager.family === 'pass' || wager.family === 'dontPass' || wager.family === 'dontCome'
+
+export const normalizeRepeat = (wager: Wager): Wager => {
+  if (isRepeatableWager(wager)) return { ...wager, repeat: wager.repeat ?? true }
+  const { repeat: _legacyRepeat, ...flat } = wager
+  return flat
+}
 
 const wagerNumber = (wager: Wager): number => wager.destination ?? wager.target ?? 0
 
